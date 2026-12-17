@@ -12,5 +12,12 @@ venv/
 __pycache__/
 *.pyc
 
-# job description (not part of the submission)
+# job description (not part of the repo)
 docs/About Company and JD.pdf
+
+# practice notebooks (not part of the repo)
+notebooks/for_practice.ipynb
+
+# assignment documents (not part of the repo)
+docs/Flock_Energy_Data_Science_Assignment.pdf
+
