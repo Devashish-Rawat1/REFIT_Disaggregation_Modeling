@@ -8,7 +8,7 @@ REFIT has 20 UK households (Houses 1 to 21, no House 14) recorded in 2013 to 201
 |---|---|---|
 | Files | two per house: `Part1` (unavailable sensors set to `0`) and `Part2` (unavailable sensors set to `NaN`) | one file per house, plus an `Issues` column |
 | Corrections | none | daylight-saving time corrected, `NaN` forward-filled, appliance readings above 4,000 W replaced by 0, appliance sections moved to the right column, `Issues` = 1 when the appliance sum exceeds the aggregate |
-| Used in | notebooks 1 and 2 (House 1, the cleaning exercise) and one check in notebook 4 | notebooks 3 and 4 (EDA and model), as the assignment asks |
+| Used in | notebooks 1 and 2 (House 1, the cleaning exercise) and one check in notebook 4 | notebooks 3 and 4 (EDA and model) |
 
 The raw and clean files are only read, never changed.
 
