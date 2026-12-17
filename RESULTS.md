@@ -58,7 +58,7 @@ Changing one setting changes the count by at most 4.4%; changing both gives up t
 
 Cycles per week = detected cycles on valid days / valid days x 7, so missing days do not lower the rate. 2,277 cycles in total. The median peak is similar in every house (1,840 to 2,330 W), but median duration (34 to 102 minutes) and energy (249 to 703 Wh) differ a lot.
 
-## A.4 The three required plots
+## A.4 The three plots
 
 **(i) One 24-hour trace.** House 1, 2014-04-08 (a day with complete data and two detected cycles; House 1 averages 0.7 cycles per valid day, so this is a busy day, chosen to show cycles clearly).
 
@@ -130,30 +130,48 @@ Chronological split, cut at timestamps:
 | Validation (15%) | 2014-12-28 04:41 | 2015-03-25 02:25 | 118,550 |
 | Test (15%) | 2015-03-25 02:26 | 2015-07-10 11:56 | 118,551 |
 
-The **always-off baseline** predicts 0 W for every minute. It is useful because the machine is off in about 98% of the test minutes, so it already has a small error; a model only helps if it does better where it matters, when the machine runs. The models are Ridge (`agg` only), Random Forest, XGBoost and LightGBM (all seven features), each with a small grid of settings (Ridge alpha; forest `min_samples_leaf`; XGBoost `max_depth`; LightGBM `num_leaves`). They are fitted on train and the best setting of each is chosen on **validation** by RMSE. Negative predictions are clipped to 0 W before every metric.
+The **always-off baseline** predicts 0 W for every minute. It is useful because the machine is off in about 98% of the test minutes, so it already has a small error; a model only helps if it does better where it matters, when the machine runs. The models are Ridge (`agg` only), Random Forest, XGBoost and LightGBM (all seven features), Ridge has a small grid of `alpha` values. The three tree models first got a small grid (forest `min_samples_leaf`; XGBoost `max_depth`; LightGBM `num_leaves`) and then a wider **random search** (section B.3b). Everything is fitted on train and the setting of each model is chosen on **validation** by RMSE; the test period plays no part in the choice. Negative predictions are clipped to 0 W before every metric.
 
-| Validation (used for selection) | Chosen setting | MAE (W) | RMSE (W) | F1 (active > 10 W) |
+First pass (small grid), validation:
+
+| Validation | Chosen setting | MAE (W) | RMSE (W) | F1 (active > 10 W) |
 |---|---|---|---|---|
 | Ridge | alpha=0.1 | 23.56 | 150.09 | 0.10 |
-| **Random forest** | min_samples_leaf=10 | 18.96 | **124.91** | 0.20 |
+| Random forest | min_samples_leaf=10 | 18.96 | 124.91 | 0.20 |
 | XGBoost | max_depth=6 | 21.04 | 126.68 | 0.18 |
 | LightGBM | num_leaves=15 | 21.51 | 129.20 | 0.15 |
 | Always off | - | 12.76 | 153.89 | 0.00 |
 
-The Random Forest has the lowest validation RMSE and is the selected model.
+## B.3b Hyper-parameter tuning (validation only)
+
+The small grid had two values per setting and the chosen value was at the edge of the grid for all three tree models, so I ran a wider **random search** (`ParameterSampler`, `random_state=0`): 16 candidates for the random forest and 60 each for XGBoost and LightGBM. Every candidate is fitted on train and scored on validation (RMSE); the best candidate replaces the grid model only if its validation RMSE is lower. The test period is not used. Cross-validation was not used because the data is a time series (shuffled folds would leak), so the selection rests on one chronological validation period.
+
+Searched: random forest `n_estimators`, `min_samples_leaf`, `max_features`, `max_depth`, `max_samples`; XGBoost `n_estimators`, `learning_rate`, `max_depth`, `min_child_weight`, `subsample`, `colsample_bytree`, `reg_lambda`, `reg_alpha`, `gamma`; LightGBM `n_estimators`, `learning_rate`, `num_leaves`, `min_child_samples`, `subsample`, `colsample_bytree`, `reg_lambda`, `reg_alpha`.
+
+| Validation (used for selection) | Best setting found | MAE (W) | RMSE (W) | RMSE before tuning (W) | F1 (active > 10 W) |
+|---|---|---|---|---|---|
+| Ridge | alpha=0.1 (not tuned further) | 23.56 | 150.09 | 150.09 | 0.10 |
+| **Random forest** | n_estimators=100, min_samples_leaf=5, max_features=0.6, max_depth=12, max_samples=1.0 | 19.95 | **122.96** | 124.91 | 0.16 |
+| XGBoost | n_estimators=600, learning_rate=0.05, max_depth=5, min_child_weight=100, subsample=1.0, colsample_bytree=0.5, reg_lambda=0.1, reg_alpha=0.1, gamma=1 | 22.23 | 124.99 | 126.68 | 0.16 |
+| LightGBM | n_estimators=400, learning_rate=0.03, num_leaves=31, min_child_samples=10, subsample=0.7, colsample_bytree=0.5, reg_lambda=1, reg_alpha=10 | 21.32 | 125.56 | 129.20 | 0.15 |
+| Always off | - | 12.76 | 153.89 | - | 0.00 |
+
+![Random search](results/04_tuning_search.png)
+
+The tuning lowers validation RMSE by 1.6% (random forest), 1.3% (XGBoost) and 2.8% (LightGBM): small gains, and the ranking does not change, so the Random Forest is still the selected model. The tuned models are chosen for RMSE only, so their validation MAE is higher and F1 lower than those of the small-grid models. On the test period (B.5) only the random forest improves clearly, so only part of the validation gain carries over to another period.
 
 ## B.4 Extra feature check (`delta`), validation only
 
 | | MAE (W) | RMSE (W) | F1 |
 |---|---|---|---|
-| Random forest, without delta | 19.85 | 126.25 | 0.18 |
-| Random forest, with delta (used) | 18.96 | 124.91 | 0.20 |
-| XGBoost, without delta | 22.00 | 128.55 | 0.16 |
-| XGBoost, with delta (used) | 21.04 | 126.68 | 0.18 |
-| LightGBM, without delta | 21.76 | 129.58 | 0.14 |
-| LightGBM, with delta (used) | 21.51 | 129.20 | 0.15 |
+| Random forest, without delta | 20.64 | 123.74 | 0.15 |
+| Random forest, with delta (used) | 19.95 | 122.96 | 0.16 |
+| XGBoost, without delta | 22.38 | 128.24 | 0.15 |
+| XGBoost, with delta (used) | 22.23 | 124.99 | 0.16 |
+| LightGBM, without delta | 22.60 | 128.78 | 0.12 |
+| LightGBM, with delta (used) | 21.32 | 125.56 | 0.15 |
 
-I fixed the rule before running it: keep `delta` if validation RMSE improves for the selected model and for at least two of the three tree models. It improved all three and also MAE and F1, so it is kept. The gain is small (about 1% RMSE for the random forest).
+I fixed the rule before running it: keep `delta` if validation RMSE improves for the selected model and for at least two of the three tree models. It improved all three and also MAE and F1, so it is kept. The gain is small (0.6% RMSE for the random forest, about 2.5% for the two boosting models). The check uses the tuned settings of section B.3b.
 
 ## B.5 Test results (scored once, after the model was chosen)
 
@@ -163,11 +181,15 @@ Metrics: **MAE** and **RMSE** in watts (RMSE punishes large misses such as a mis
 |---|---|---|---|---|
 | Always off | **10.71** | 134.62 | 0.00 | -100.00 |
 | Ridge | 17.48 | 131.75 | 0.21 | -27.17 |
-| **Random forest** | 12.46 | **97.03** | **0.33** | 16.94 |
-| XGBoost | 13.83 | 97.71 | 0.31 | 23.09 |
-| LightGBM | 14.12 | 100.17 | 0.26 | 17.95 |
+| **Random forest** | 12.71 | **93.91** | 0.30 | 14.83 |
+| XGBoost | 14.78 | 98.91 | 0.29 | 26.72 |
+| LightGBM | 13.99 | 99.11 | 0.27 | 17.41 |
+| *For comparison, first-pass small grid:* | | | | |
+| Random forest (small grid) | 12.46 | 97.03 | 0.33 | 16.94 |
+| XGBoost (small grid) | 13.83 | 97.71 | 0.31 | 23.09 |
+| LightGBM (small grid) | 14.12 | 100.17 | 0.26 | 17.95 |
 
-**Reading the table.** The Random Forest has the lowest RMSE (97.0 W against 134.6 W for always-off) and the highest F1 (0.33 against 0.00), and its energy error (+17%) is the smallest of the four models. But **always-off has the lowest MAE** (10.7 W against 12.5 W): the machine is off most of the time, so every small wrong prediction adds error. No model beats the baseline on MAE. The models find the heating bursts that always-off misses completely, so I compare RMSE, F1 and energy together and do not rank on one metric. XGBoost is only 0.7 W behind in RMSE, and Ridge, which only sees the current aggregate, is barely better than always-off in RMSE.
+**Reading the table.** The tuned Random Forest has the lowest RMSE (93.9 W against 134.6 W for always-off) and the smallest energy error (+15%) of the four models, and an F1 of 0.30 (always-off: 0.00; the small-grid forest has a slightly higher F1, 0.33, because the tuned models are chosen for RMSE only). **Tuning on the test period:** the forest improves (RMSE 97.0 W to 93.9 W), LightGBM is almost unchanged (100.2 W to 99.1 W) and XGBoost gets slightly worse (97.7 W to 98.9 W); the small-grid comparison rows are shown for information and were not used for any choice. But **always-off has the lowest MAE** (10.7 W against 12.7 W): the machine is off most of the time, so every small wrong prediction adds error. No model beats the baseline on MAE. The models find the heating bursts that always-off misses completely, so I compare RMSE, F1 and energy together and do not rank on one metric. XGBoost and LightGBM are about 5 W behind in RMSE, and Ridge, which only sees the current aggregate, is barely better than always-off in RMSE.
 
 ## B.6 Actual versus predicted (test period)
 
@@ -177,8 +199,8 @@ Metrics: **MAE** and **RMSE** in watts (RMSE punishes large misses such as a mis
 
 ## B.7 Failure analysis (observed in the test period, random forest)
 
-1. **Another load at a similar power.** 8,889 of the 115,998 minutes with the machine off (7.7%) are predicted above 10 W, and 309 of them at 500 W or more, where the median aggregate is about 2.5 kW. So some other load of about that size is running while the machine is off, and the model, which only sees the aggregate, cannot tell it from the washing-machine heater. I did not identify which appliance it is. The largest false alarm is 2,281 W while the aggregate is 2,561 W; in the plot, at 18:51 on 21 May the model predicts 966 W while the machine is off and the aggregate is 2,298 W. This is why precision is only 0.20 (recall is 0.89).
-2. **Finding a burst is not the same as reconstructing it.** 70 of the 75 heating bursts of the test period are found (the prediction reaches 500 W at some minute; 500 W is my choice), and the highest prediction inside a burst is a median 84% of the actual burst peak. But the power profile inside the bursts is not reproduced: in the minutes where the machine really uses 1,000 W or more, the median prediction is only 990 W (the actual power is about 2.3 kW). In the plot, the burst on 22 May is predicted at most 612 W against 2,276 W actual. The low-power parts of a cycle are small compared with the base load of the house (about 200 W in the plot), so I expect the model to struggle there too (not measured separately).
+1. **Another load at a similar power.** 10,601 of the 115,998 minutes with the machine off (9.1%) are predicted above 10 W, and 242 of them at 500 W or more, where the median aggregate is about 2.5 kW. So some other load of about that size is running while the machine is off, and the model, which only sees the aggregate, cannot tell it from the washing-machine heater. I did not identify which appliance it is. The largest false alarm is 2,208 W while the aggregate is 2,561 W; in the plot, at 18:49 on 21 May the model predicts 705 W while the machine is off and the aggregate is 2,728 W. This is why precision is only 0.18 (recall is 0.89).
+2. **Finding a burst is not the same as reconstructing it.** 68 of the 75 heating bursts of the test period are found (the prediction reaches 500 W at some minute; 500 W is my choice), and the highest prediction inside a burst is a median 82% of the actual burst peak. But the power profile inside the bursts is not reproduced: in the minutes where the machine really uses 1,000 W or more, the median prediction is only 1,073 W (the actual power is about 2.3 kW). In the plot, the burst on 22 May is predicted at most 431 W against 2,276 W actual. The low-power parts of a cycle are small compared with the base load of the house (about 200 W in the plot), so I expect the model to struggle there too (not measured separately).
 
 These are observed failures of one model on one household. The general limits (other houses, other countries, coarser data) are in Recommendation.md.
 
@@ -186,7 +208,7 @@ These are observed failures of one model on one household. The general limits (o
 
 The flag is rare overall (2.1% of minutes) but common while the machine runs: 31.5% of active minutes and 64.4% of heater minutes (1.5% when it is off). The target values in flagged heater minutes look normal (median 2,262 W against 2,238 W when not flagged). In 699 minutes (about 5% of the active minutes) the target is larger than the aggregate and 697 of them are flagged, so the two sensors disagree there; I cannot tell which one is off.
 
-**Decision: keep the flagged minutes.** Removing them deletes 1,388 of the 1,963 heater minutes in the training period. Training without them gives a worse validation RMSE (131.3 W against 124.9 W) but a better MAE (14.2 against 19.0 W) and F1 (0.29 against 0.20), so there is no clear gain. Scoring only the unflagged minutes would flatter the model (RMSE 104.4 W against 124.9 W), so the test period is scored on all minutes.
+**Decision: keep the flagged minutes.** Removing them deletes 1,388 of the 1,963 heater minutes in the training period. Training without them gives a worse validation RMSE (130.3 W against 123.0 W) but a better MAE (14.6 against 20.0 W) and F1 (0.26 against 0.16), and it is only about 1 W better on the unflagged minutes (101.0 W against 102.2 W), so there is no clear gain. Scoring only the unflagged minutes would flatter the model (RMSE 102.2 W against 123.0 W), so the test period is scored on all minutes.
 
 ## B.9 Validation approach and leakage checks
 
@@ -200,5 +222,5 @@ The flag is rare overall (2.1% of minutes) but common while the machine runs: 31
 
 - **One household and one test period**, with no uncertainty estimate. Validation is winter and the test period is spring to summer 2015, so usage may differ.
 - **Past and current readings only.** A model that also sees the following minutes (as in Seq2Point) would probably recognise a cycle's shape better; I did not test this.
-- **Limited tuning:** the chosen setting is at the edge of its small grid for the random forest, XGBoost and LightGBM, so a wider search might change the results.
+- **Tuning is modest:** a random search of 16 (random forest) or 60 (XGBoost, LightGBM) candidates, selected on one chronological validation period (winter) and not cross-validated. The validation gains are 1 to 3%, and on the test period only the random forest improved clearly (XGBoost got slightly worse), so the differences between the three tree models should not be read as reliable. A larger search or rolling-window validation might change the choice.
 - **Data:** forward-filled outages, a 30-minute stall rule that misses shorter stalls (372 minutes constant for 10 to 29 minutes are kept) and the official 4,000 W replacement (79 usable minutes touched) all remain; see DATA.md.
