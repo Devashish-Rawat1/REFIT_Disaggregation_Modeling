@@ -1,12 +1,12 @@
 # REFIT washing-machine disaggregation
 
-Take-home assignment for the Junior Data Scientist role at Flock Energy: clean REFIT smart-home data, study how washing machines are used, and estimate a washing machine's power from the whole-house (aggregate) power at 1-minute resolution.
+Personal project: clean REFIT smart-home data, study how washing machines are used, and estimate a washing machine's power from the whole-house (aggregate) power at 1-minute resolution.
 
 | Document | Content |
 |---|---|
 | [DATA.md](DATA.md) | Raw-data coverage and quality findings, cleaning steps, decisions about gaps and outliers, remaining concerns |
 | [RESULTS.md](RESULTS.md) | Washing-machine EDA, plots, model results, validation approach, failure analysis, interpretation |
-| [Recommendation.md](Recommendation.md) | One-page utility-facing summary (suitable uses and limits) and the answers to the Section 4 questions |
+| [Recommendation.md](Recommendation.md) | One-page utility-facing summary (suitable uses and limits) and the practical-implications questions |
 
 ## What I built
 
@@ -15,11 +15,11 @@ Four notebooks, to be run in order. All numbers in the documents come from these
 | Notebook | What it does |
 |---|---|
 | `01_understanding_data.ipynb` | Reads the **raw** House 1 files and finds the problems: unsorted rows, duplicates, overlapping parts, gaps, missing values, glitch values, frozen readings. It never changes a file. |
-| `02_cleaning.ipynb` | Turns the two raw House 1 files into one clean 1-minute table (assignment Section 1), with before/after plots. |
-| `03_washing_machine_eda.ipynb` | Washing-machine EDA on the **official cleaned** data of six households (Section 2): cycle rule, usage by hour and weekday, cycle characteristics, three required plots. |
-| `04_washing_machine_disaggregation.ipynb` | Estimates washing-machine power from the aggregate for House 1 (Section 3): always-off baseline, Ridge, Random Forest, XGBoost and LightGBM, chronological train/validation/test split, failure analysis. |
+| `02_cleaning.ipynb` | Turns the two raw House 1 files into one clean 1-minute table with before/after plots. |
+| `03_washing_machine_eda.ipynb` | Washing-machine EDA on the **official cleaned** data of six households: cycle rule, usage by hour and weekday, cycle characteristics, three plots. |
+| `04_washing_machine_disaggregation.ipynb` | Estimates washing-machine power from the aggregate for House 1: always-off baseline, Ridge, Random Forest, XGBoost and LightGBM, chronological train/validation/test split, failure analysis. |
 
-Section 4 (practical implications) is answered in `Recommendation.md`.
+Practical implications are answered in `Recommendation.md`.
 
 ## Repository layout
 
@@ -27,7 +27,7 @@ Section 4 (practical implications) is answered in `Recommendation.md`.
 README.md  DATA.md  RESULTS.md  Recommendation.md  requirements.txt
 notebooks/   the four notebooks above
 results/     the plots used in the documents (exported from the executed notebooks)
-docs/        assignment PDF and the readme of the cleaned REFIT data
+docs/        reference documents and the readme of the cleaned REFIT data
 data/        NOT in the repository (see below)
 ```
 
@@ -67,7 +67,7 @@ data/        NOT in the repository (see below)
 
 4. **Runtime and memory.** In a clean-environment run, notebook 3 took approximately 3 minutes (the first run reads 16 large files and caches the prepared tables) and notebook 4 approximately 3 minutes (the Random Forest fits are the slowest part). A complete clean run, including installing the dependencies and running all four notebooks, took approximately 9 minutes. Runtimes vary with hardware and available memory. The two raw House 1 tables alone take about 0.8 GB in memory, so allow several GB of RAM.
 
-5. **Generated files.** The notebooks create `data/processed/` themselves and write nothing elsewhere. Notebook 2 saves the clean House 1 table there. Notebook 3 caches one table per house in `data/processed/wm_eda/`; the cache file names contain the settings, and you should delete that folder if you change the preparation code. Notebooks 3 and 4 use the official cleaned REFIT data directly rather than notebook 2's output, because the assignment asks for it in Sections 2 and 3.
+5. **Generated files.** The notebooks create `data/processed/` themselves and write nothing elsewhere. Notebook 2 saves the clean House 1 table there. Notebook 3 caches one table per house in `data/processed/wm_eda/`; the cache file names contain the settings, and you should delete that folder if you change the preparation code. Notebooks 3 and 4 use the official cleaned REFIT data directly rather than notebook 2's output.
 
 The raw and official cleaned dataset files are read-only inputs; the notebooks never modify them.
 
@@ -78,7 +78,7 @@ The full reasoning and the numbers are in [DATA.md](DATA.md) and [RESULTS.md](RE
 | Choice | Value | Why (short) |
 |---|---|---|
 | Washing-machine channel | readme appliance list (House 1: `Appliance5`) | Washer-dryer channels are different machines and are never used; Houses 4, 8, 12 and 13 are excluded (two machines, unverifiable mapping, no channel, machine replaced) |
-| Resolution | 1-minute **mean** power; energy in Wh = sum of the minute values / 60 | The assignment asks for 1-minute resolution |
+| Resolution | 1-minute **mean** power; energy in Wh = sum of the minute values / 60 | Chosen as the common resolution of all notebooks |
 | Overlap of the raw parts | Part 1 up to its last timestamp, Part 2 after it | Both record the same house for about 3 months; stacking would double count |
 | Duplicates | exact copies dropped; same timestamp with different values: keep the last | Simple, stated rule |
 | Implausible appliance readings | above 4,000 W set to missing (appliances only) | Mostly powers of two (sensor glitch); the aggregate is not capped because a house can really use more |
@@ -99,7 +99,7 @@ The full reasoning and the numbers are in [DATA.md](DATA.md) and [RESULTS.md](RE
 
 ## Trade-offs
 
-- **Simple and explainable over complex.** Small feature set, small settings grids and standard models. The tuning is limited on purpose, and the best settings sit at the edge of the grids, so a wider search might change the results.
+- **Simple and explainable over complex.** Small feature set and standard models. The tuning is a modest random search (16 to 60 candidates per model) selected on one validation period; it lowered validation RMSE by 1 to 3%, but only the random forest clearly improved on the test period, so a wider search or rolling-window validation might change the results.
 - **MAE against RMSE.** The models are trained to minimise squared error, so they predict small non-zero power when the machine is off. Always-off therefore keeps the lower MAE, while the Random Forest has the lower RMSE and the higher F1. I report all three and do not rank the models on one metric.
 - **One household for the model.** This keeps the validation clean and easy to explain, but it shows nothing about other houses. The EDA covers six houses.
 - **Heuristic cycles.** There are no programme labels, so cycles are defined by a rule and described as detected events.
