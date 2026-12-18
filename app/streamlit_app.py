@@ -11,10 +11,14 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
 
 ROOT = Path(__file__).resolve().parent.parent
 RES = ROOT / "results"
 MODELS = ROOT / "models"
+NB_HTML = Path(__file__).resolve().parent / "notebooks_html"
+NB_DIR = ROOT / "notebooks"
+REPO_URL = "https://github.com/Devashish-Rawat1/REFIT_Disaggregation_Assignment"
 
 st.set_page_config(page_title="REFIT washing-machine disaggregation", page_icon="🧺", layout="wide")
 
@@ -595,6 +599,36 @@ def page_recommendation() -> None:
     )
 
 
+def page_notebooks() -> None:
+    st.title("View the notebooks")
+    st.markdown(
+        "The four notebooks are the full analysis: every number in this report comes from them. They are shown here as they were "
+        "executed (code, outputs and plots), read-only. To change or re-run them you need the REFIT data and Jupyter (see *Reproduce & credits*)."
+    )
+    notebooks = {
+        "1. Understanding the raw data": ("01_understanding_data", "Finds the problems in the raw House 1 files. Changes nothing."),
+        "2. Cleaning": ("02_cleaning", "Turns the two raw files into one clean 1-minute table, with before/after plots."),
+        "3. Washing-machine EDA": ("03_washing_machine_eda", "Cycle rule, usage by hour and weekday, six households."),
+        "4. Disaggregation model": ("04_washing_machine_disaggregation", "Baseline, tree models, BiLSTM, validation, test and failure analysis."),
+    }
+    label = st.radio("Notebook", list(notebooks), horizontal=True)
+    stem, blurb = notebooks[label]
+    st.caption(blurb)
+
+    c1, c2, _ = st.columns([1, 1, 3])
+    ipynb = NB_DIR / f"{stem}.ipynb"
+    if ipynb.exists():
+        c1.download_button("Download .ipynb", data=ipynb.read_bytes(), file_name=f"{stem}.ipynb", mime="application/x-ipynb+json")
+    c2.link_button("Open on GitHub", f"{REPO_URL}/blob/main/notebooks/{stem}.ipynb")
+
+    html_file = NB_HTML / f"{stem}.html"
+    if html_file.exists():
+        height = st.slider("Viewer height (px)", 500, 1600, 900, 100)
+        components.html(html_file.read_text(encoding="utf-8"), height=height, scrolling=True)
+    else:
+        st.warning(f"Notebook view not found: {html_file.name}. Build it with `python app/build_notebook_html.py`.")
+
+
 def page_reproduce() -> None:
     st.title("Reproduce it and credits")
     st.markdown(
@@ -615,7 +649,7 @@ folders under `data/`, start JupyterLab from the repository root and run noteboo
         "results/     plots exported from the executed notebooks (shown in this app)\n"
         "models/      saved BiLSTM weights and training logs\n"
         "docs/        reference documents and the readme of the cleaned REFIT data\n"
-        "app/         this Streamlit report (read-only, no prediction feature)\n"
+        "app/         this Streamlit report (read-only, no prediction feature) and the notebook HTML views\n"
         "data/        NOT in the repository",
         language="text",
     )
@@ -643,13 +677,14 @@ folders under `data/`, start JupyterLab from the repository root and run noteboo
 
 # --------------------------------------------------------------------------- navigation
 PAGES = {
-    " Overview": page_overview,
-    " Data & cleaning": page_data,
-    " Washing-machine usage (EDA)": page_eda,
-    " The model": page_model,
-    " Results": page_results,
-    " Recommendation & limits": page_recommendation,
-    " Reproduce & credits": page_reproduce,
+    "Overview": page_overview,
+    "Data & cleaning": page_data,
+    "Washing-machine usage (EDA)": page_eda,
+    "The model": page_model,
+    "Results": page_results,
+    "Recommendation & limits": page_recommendation,
+    "View notebooks": page_notebooks,
+    "Reproduce & credits": page_reproduce,
 }
 
 with st.sidebar:
