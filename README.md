@@ -17,7 +17,7 @@ Four notebooks, to be run in order. All numbers in the documents come from these
 | `01_understanding_data.ipynb` | Reads the **raw** House 1 files and finds the problems: unsorted rows, duplicates, overlapping parts, gaps, missing values, glitch values, frozen readings. It never changes a file. |
 | `02_cleaning.ipynb` | Turns the two raw House 1 files into one clean 1-minute table with before/after plots. |
 | `03_washing_machine_eda.ipynb` | Washing-machine EDA on the **official cleaned** data of six households: cycle rule, usage by hour and weekday, cycle characteristics, three plots. |
-| `04_washing_machine_disaggregation.ipynb` | Estimates washing-machine power from the aggregate for House 1: always-off baseline, Ridge, Random Forest, XGBoost and LightGBM, chronological train/validation/test split, failure analysis. |
+| `04_washing_machine_disaggregation.ipynb` | Estimates washing-machine power from the aggregate for House 1: always-off baseline, Ridge, Random Forest, XGBoost and LightGBM, a BiLSTM deep-learning comparison, chronological train/validation/test split, failure analysis. |
 
 Practical implications are answered in `Recommendation.md`.
 
@@ -27,9 +27,22 @@ Practical implications are answered in `Recommendation.md`.
 README.md  DATA.md  RESULTS.md  Recommendation.md  requirements.txt
 notebooks/   the four notebooks above
 results/     the plots used in the documents (exported from the executed notebooks)
+models/      saved BiLSTM weights and training logs
+app/         read-only Streamlit report of the project (no prediction feature)
 docs/        reference documents and the readme of the cleaned REFIT data
 data/        NOT in the repository (see below)
 ```
+
+## Streamlit report
+
+`app/streamlit_app.py` presents the data work, EDA, model, results and recommendations as a read-only web app. It needs only the committed files (documents, `results/` plots, `models/` logs), not the REFIT data. Run it locally with:
+
+```bash
+pip install -r app/requirements.txt
+streamlit run app/streamlit_app.py
+```
+
+To deploy on Streamlit Community Cloud, push the repository to GitHub and create an app with main file `app/streamlit_app.py` (it picks up `app/requirements.txt`, which is much lighter than the root `requirements.txt`).
 
 ## Setup and run
 
@@ -103,7 +116,7 @@ The full reasoning and the numbers are in [DATA.md](DATA.md) and [RESULTS.md](RE
 - **MAE against RMSE.** The models are trained to minimise squared error, so they predict small non-zero power when the machine is off. Always-off therefore keeps the lower MAE, while the Random Forest has the lower RMSE and the higher F1. I report all three and do not rank the models on one metric.
 - **One household for the model.** This keeps the validation clean and easy to explain, but it shows nothing about other houses. The EDA covers six houses.
 - **Heuristic cycles.** There are no programme labels, so cycles are defined by a rule and described as detected events.
-- **Past-only features** are realistic for a live service, but a model that also sees the following minutes would probably recognise cycles better.
+- **Past-only features** are realistic for a live service. Letting a model see the following minutes (a centred BiLSTM, which is not real-time) did not help in my first untuned test.
 
 ## Research used
 
@@ -117,6 +130,6 @@ I write the initial code and ideas myself, then use Claude Code (Anthropic, a Cl
 
 - Test across households (train on some houses, test on unseen ones) and add confidence intervals.
 - Evaluate at cycle level (detected cycles against true cycles), which the utility use case needs.
-- Models that also see a window around each minute (for example Seq2Point) and a wider, validation-only search for XGBoost and LightGBM.
+- A tuned deep-learning model (the first untuned BiLSTM was behind the tree models) and a wider, validation-only search for XGBoost and LightGBM.
 - Study why the `Issues` flag is so frequent during cycles and fix the clock question in the raw files.
 - Test the approach on non-UK data and on 15 and 30-minute data (see Recommendation.md).
