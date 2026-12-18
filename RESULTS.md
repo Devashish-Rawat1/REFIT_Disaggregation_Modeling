@@ -173,6 +173,26 @@ The tuning lowers validation RMSE by 1.6% (random forest), 1.3% (XGBoost) and 2.
 
 I fixed the rule before running it: keep `delta` if validation RMSE improves for the selected model and for at least two of the three tree models. It improved all three and also MAE and F1, so it is kept. The gain is small (0.6% RMSE for the random forest, about 2.5% for the two boosting models). The check uses the tuned settings of section B.3b.
 
+## B.4b Deep-learning comparison: bidirectional LSTM (validation)
+
+A different kind of model, tried next to the tree models. A bidirectional LSTM (2 layers, 32 units in each direction, about 40,000 weights) reads a short window of the aggregate and predicts the washing-machine power of one minute of that window (sequence-to-point). Each minute of the window has three inputs: the scaled aggregate, its change since the previous minute (the same idea as `delta`) and a 1/0 flag for a missing minute. Scaling uses the training period only. Two windows were tried:
+
+- **Centred, +-20 minutes:** the network also sees the 20 minutes **after** the predicted minute. This is **not real-time** (a prediction is 20 minutes late), so it is not the same task as the tree models.
+- **Past only, 40 minutes:** the like-for-like comparison with the tree models.
+
+Training: squared error on the power in kW, a hand-written Adam (the `torch.optim` module cannot be imported on this machine), a new random sample of 150,000 training minutes per epoch, at most 20 epochs, and **validation RMSE** picks the epoch and stops training after 4 epochs without improvement. The test period is not used. One random seed and **no tuning** (the sizes are my first choice), so this is a first comparison and not a tuned deep-learning model. The weights and training logs are in `models/`.
+
+| Validation | MAE (W) | RMSE (W) | F1 (active > 10 W) |
+|---|---|---|---|
+| Random forest (tuned) | 19.95 | **122.96** | 0.16 |
+| XGBoost (tuned) | 22.23 | 124.99 | 0.16 |
+| LightGBM (tuned) | 21.32 | 125.56 | 0.15 |
+| BiLSTM, centred +-20 min | 26.02 | 135.23 | 0.10 |
+| BiLSTM, past only 40 min | 21.09 | 137.69 | 0.11 |
+| Always off | 12.76 | 153.89 | 0.00 |
+
+Both BiLSTMs are behind the tuned tree models on validation, and the centred network, which sees the future, is not better than the past-only one on MAE. The validation curves are noisy and the best epoch is early (epoch 1 for the centred network, epoch 4 for the past-only one), as expected for an untuned network with one seed.
+
 ## B.5 Test results (scored once, after the model was chosen)
 
 Metrics: **MAE** and **RMSE** in watts (RMSE punishes large misses such as a missed 2.3 kW heating burst much more than MAE); **F1** for the active state (above 10 W, the same threshold for actual and predicted power); **energy error** = (predicted - actual) / actual energy over the whole test period, energy = sum of the 1-minute powers / 60 (Wh), over usable test minutes only. It is reported only if the actual test energy is at least 1,000 Wh, and it can hide errors that cancel out over time.
@@ -184,6 +204,8 @@ Metrics: **MAE** and **RMSE** in watts (RMSE punishes large misses such as a mis
 | **Random forest** | 12.71 | **93.91** | 0.30 | 14.83 |
 | XGBoost | 14.78 | 98.91 | 0.29 | 26.72 |
 | LightGBM | 13.99 | 99.11 | 0.27 | 17.41 |
+| BiLSTM, past only 40 min | 14.64 | 111.59 | 0.19 | -17.82 |
+| BiLSTM, centred +-20 min (not real-time) | 21.28 | 116.97 | 0.17 | 37.85 |
 | *For comparison, first-pass small grid:* | | | | |
 | Random forest (small grid) | 12.46 | 97.03 | 0.33 | 16.94 |
 | XGBoost (small grid) | 13.83 | 97.71 | 0.31 | 23.09 |
@@ -191,18 +213,36 @@ Metrics: **MAE** and **RMSE** in watts (RMSE punishes large misses such as a mis
 
 **Reading the table.** The tuned Random Forest has the lowest RMSE (93.9 W against 134.6 W for always-off) and the smallest energy error (+15%) of the four models, and an F1 of 0.30 (always-off: 0.00; the small-grid forest has a slightly higher F1, 0.33, because the tuned models are chosen for RMSE only). **Tuning on the test period:** the forest improves (RMSE 97.0 W to 93.9 W), LightGBM is almost unchanged (100.2 W to 99.1 W) and XGBoost gets slightly worse (97.7 W to 98.9 W); the small-grid comparison rows are shown for information and were not used for any choice. But **always-off has the lowest MAE** (10.7 W against 12.7 W): the machine is off most of the time, so every small wrong prediction adds error. No model beats the baseline on MAE. The models find the heating bursts that always-off misses completely, so I compare RMSE, F1 and energy together and do not rank on one metric. XGBoost and LightGBM are about 5 W behind in RMSE, and Ridge, which only sees the current aggregate, is barely better than always-off in RMSE.
 
+**The BiLSTMs did not beat the tree models.** The like-for-like past-only BiLSTM has a test RMSE of 111.6 W (random forest 93.9 W), an F1 of 0.19 and an energy error of -18%. The centred one, which also sees 20 minutes of the future, is worse still (RMSE 117.0 W, F1 0.17, energy +38%) although it has an advantage the other models do not have. Both are better than always-off in RMSE and worse in MAE (14.6 W and 21.3 W against 10.7 W). The network is small, untuned and trained with one seed, so this is a first comparison and not a verdict on deep learning.
+
 ## B.6 Actual versus predicted (test period)
 
 ![Actual vs predicted](results/04_actual_vs_predicted.png)
 
 **Window rule** (does not use the predictions): split the test period into consecutive 48-hour blocks, keep those with every minute observed and some washing-machine activity (11 blocks), and take the middle one when sorted by actual washing-machine energy (it starts 2015-05-21 and has 822 Wh). The first morning cycle is followed well; the false alarm at about 18:50 on 21 May and the badly under-predicted burst on 22 May are the failures discussed below.
 
+The same window with the two BiLSTMs added (the random forest is the orange line):
+
+![Actual vs predicted, tree model and BiLSTMs](results/04_actual_vs_predicted_bilstm.png)
+
+The BiLSTMs follow the first morning burst only partly and reach much lower peaks than the forest in the 22 May burst.
+
 ## B.7 Failure analysis (observed in the test period, random forest)
 
 1. **Another load at a similar power.** 10,601 of the 115,998 minutes with the machine off (9.1%) are predicted above 10 W, and 242 of them at 500 W or more, where the median aggregate is about 2.5 kW. So some other load of about that size is running while the machine is off, and the model, which only sees the aggregate, cannot tell it from the washing-machine heater. I did not identify which appliance it is. The largest false alarm is 2,208 W while the aggregate is 2,561 W; in the plot, at 18:49 on 21 May the model predicts 705 W while the machine is off and the aggregate is 2,728 W. This is why precision is only 0.18 (recall is 0.89).
 2. **Finding a burst is not the same as reconstructing it.** 68 of the 75 heating bursts of the test period are found (the prediction reaches 500 W at some minute; 500 W is my choice), and the highest prediction inside a burst is a median 82% of the actual burst peak. But the power profile inside the bursts is not reproduced: in the minutes where the machine really uses 1,000 W or more, the median prediction is only 1,073 W (the actual power is about 2.3 kW). In the plot, the burst on 22 May is predicted at most 431 W against 2,276 W actual. The low-power parts of a cycle are small compared with the base load of the house (about 200 W in the plot), so I expect the model to struggle there too (not measured separately).
 
-These are observed failures of one model on one household. The general limits (other houses, other countries, coarser data) are in Recommendation.md.
+The same failure measures for every model (test period):
+
+| | Precision | Recall | Off minutes predicted > 10 W | Off minutes predicted >= 500 W | Bursts reaching 500 W (of 75) | Median burst peak (% of actual) | Median prediction in heater minutes (W) |
+|---|---|---|---|---|---|---|---|
+| Random forest | 0.18 | 0.89 | 9.14% | 242 | 68 | 81.6 | 1,073 |
+| XGBoost | 0.17 | 0.90 | 9.37% | 321 | 70 | 73.5 | 901 |
+| LightGBM | 0.16 | 0.86 | 9.82% | 267 | 70 | 81.1 | 857 |
+| BiLSTM, centred +-20 min | 0.10 | 0.66 | 13.22% | 102 | 48 | 24.1 | 429 |
+| BiLSTM, past only 40 min | 0.12 | 0.50 | 8.42% | 247 | 62 | 47.8 | 515 |
+
+The tree models find nearly all bursts but raise many false alarms; the BiLSTMs find fewer bursts and reproduce far less of their peak. These are observed failures on one household. The general limits (other houses, other countries, coarser data) are in Recommendation.md.
 
 ## B.8 Decision on the `Issues` flag (train and validation only)
 
@@ -221,6 +261,6 @@ The flag is rare overall (2.1% of minutes) but common while the machine runs: 31
 ## B.10 Limitations
 
 - **One household and one test period**, with no uncertainty estimate. Validation is winter and the test period is spring to summer 2015, so usage may differ.
-- **Past and current readings only.** A model that also sees the following minutes (as in Seq2Point) would probably recognise a cycle's shape better; I did not test this.
+- **The tree models use past and current readings only.** I tested seeing the following minutes once, with a centred BiLSTM (which is not real-time), and it did not help; a better-tuned network or a different design (as in Seq2Point) might still do so. The BiLSTMs themselves are one untuned run with one seed.
 - **Tuning is modest:** a random search of 16 (random forest) or 60 (XGBoost, LightGBM) candidates, selected on one chronological validation period (winter) and not cross-validated. The validation gains are 1 to 3%, and on the test period only the random forest improved clearly (XGBoost got slightly worse), so the differences between the three tree models should not be read as reliable. A larger search or rolling-window validation might change the choice.
 - **Data:** forward-filled outages, a 30-minute stall rule that misses shorter stalls (372 minutes constant for 10 to 29 minutes are kept) and the official 4,000 W replacement (79 usable minutes touched) all remain; see DATA.md.
